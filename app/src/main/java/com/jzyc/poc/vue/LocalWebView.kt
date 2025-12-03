@@ -1,0 +1,115 @@
+package com.jzyc.poc.vue
+
+import android.content.Context
+import android.graphics.Color
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.WebViewAssetLoader
+
+/**
+ * A composable that displays a WebView loading local assets from the assets folder. Supports back
+ * navigation and external URL loading.
+ *
+ * @param url The URL to load in the WebView
+ * @param modifier Modifier to be applied to the WebView
+ */
+@Composable
+fun LocalWebView(
+    url: String = "https://appassets.androidplatform.net/assets/index.html",
+    modifier: Modifier = Modifier
+        .fillMaxSize()
+        .statusBarsPadding()
+) {
+    // Hold a reference to the WebView
+    var webView by remember { mutableStateOf<WebView?>(null) }
+
+    // Track whether WebView can go back
+    var canGoBack by remember { mutableStateOf(false) }
+
+    // Handle back button press
+    BackHandler(enabled = canGoBack) { webView?.goBack() }
+
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx -> createWebView(ctx, url) { canGoBack = it }.also { webView = it } }
+    )
+}
+
+/**
+ * Creates and configures a WebView instance.
+ *
+ * @param context Android context
+ * @param url Initial URL to load
+ * @param onCanGoBackChanged Callback invoked when the back navigation state changes
+ * @return Configured WebView instance
+ */
+private fun createWebView(
+    context: Context,
+    url: String,
+    onCanGoBackChanged: (Boolean) -> Unit
+): WebView {
+    val assetLoader =
+        WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
+            .build()
+
+    return WebView(context).apply {
+        settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+        }
+        setBackgroundColor(Color.TRANSPARENT)
+        webViewClient = createWebViewClient(assetLoader, onCanGoBackChanged)
+        loadUrl(url)
+    }
+}
+
+/**
+ * Creates a custom WebViewClient that handles local asset loading and external URLs.
+ *
+ * @param assetLoader WebViewAssetLoader for handling local assets
+ * @param onCanGoBackChanged Callback invoked when the back navigation state changes
+ * @return Configured WebViewClient
+ */
+private fun createWebViewClient(
+    assetLoader: WebViewAssetLoader,
+    onCanGoBackChanged: (Boolean) -> Unit
+): WebViewClient {
+    return object : WebViewClient() {
+        override fun shouldInterceptRequest(
+            view: WebView,
+            request: WebResourceRequest
+        ): WebResourceResponse? {
+            // Only intercept requests for our virtual domain
+            return if (request.url.host == "appassets.androidplatform.net") {
+                assetLoader.shouldInterceptRequest(request.url)
+            } else {
+                // Let WebView handle external URLs normally
+                null
+            }
+        }
+
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            // Load all URLs in the same WebView
+            return false
+        }
+
+        override fun onPageFinished(view: WebView?, url: String?) {
+            super.onPageFinished(view, url)
+            // Update canGoBack state whenever a page finishes loading
+            onCanGoBackChanged(view?.canGoBack() ?: false)
+        }
+    }
+}
