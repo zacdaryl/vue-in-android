@@ -24,5 +24,5 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun LocalVueScreen() {
-    LocalWebView(url = "https://appassets.androidplatform.net/assets/index.html")
+    LocalWebView()
 }
