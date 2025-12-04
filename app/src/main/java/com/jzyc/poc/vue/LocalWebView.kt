@@ -13,14 +13,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewAssetLoader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * A composable that displays a WebView loading local assets from the assets folder. Supports back
@@ -46,27 +51,49 @@ fun LocalWebView(
     // Track loading state
     var isLoading by remember { mutableStateOf(true) }
 
+    // Track unzip state
+    var isUnzipComplete by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
     // Handle back button press
     BackHandler(enabled = canGoBack) { webView?.goBack() }
 
-    Box(modifier = modifier) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                createWebView(
-                    ctx,
-                    url,
-                    onCanGoBackChanged = { canGoBack = it },
-                    onLoadingChanged = { isLoading = it }
-                ).also { webView = it }
-            }
-        )
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            val targetDir = File(context.filesDir, "www")
+            // Unzip app.zip to internal storage
+            ZipUtils.unzipFromAssets(context, "app.zip", targetDir)
+            isUnzipComplete = true
+        }
+    }
 
-        // Show progress bar at the top when loading
-        if (isLoading) {
-            LinearProgressIndicator(modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter))
+    if (isUnzipComplete) {
+        Box(modifier = modifier) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    createWebView(
+                        ctx,
+                        url,
+                        onCanGoBackChanged = { canGoBack = it },
+                        onLoadingChanged = { isLoading = it }
+                    )
+                        .also { webView = it }
+                }
+            )
+
+            // Show progress bar at the top when loading
+            if (isLoading) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                )
+            }
+        }
+    } else {
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            androidx.compose.material3.CircularProgressIndicator()
         }
     }
 }
@@ -86,11 +113,15 @@ private fun createWebView(
     onCanGoBackChanged: (Boolean) -> Unit,
     onLoadingChanged: (Boolean) -> Unit
 ): WebView {
+    val targetDir = File(context.filesDir, "www")
     val assetLoader =
         WebViewAssetLoader.Builder()
-            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
+            .addPathHandler(
+                "/assets/",
+                WebViewAssetLoader.InternalStoragePathHandler(context, targetDir)
+            )
             .build()
-
+    WebView.setWebContentsDebuggingEnabled(true)
     return WebView(context).apply {
         settings.apply {
             javaScriptEnabled = true
